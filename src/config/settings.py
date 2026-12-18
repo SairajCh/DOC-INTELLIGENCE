@@ -3,6 +3,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from dotenv import load_dotenv
 
+DEFAULT_EMBEDDING_MODELS = {
+    "huggingface": "BAAI/bge-small-en-v1.5",
+    "openai": "text-embedding-3-small",
+}
+
 # Place for storing all reusable project settings in one place
 @dataclass(frozen=True)
 class AppSettings:
@@ -11,6 +16,7 @@ class AppSettings:
     processed_data_dir: Path
     output_data_dir: Path
     openai_api_key: str | None
+    embedding_provider: str
     embedding_model: str
     chat_model: str
     retrieval_distance_threshold: float
@@ -20,13 +26,23 @@ def load_settings() -> AppSettings:
     project_root = Path(__file__).resolve().parents[2]
     load_dotenv(project_root / ".env")
 
+    # "huggingface" = free local model, "openai" = paid API (needs OPENAI_API_KEY)
+    embedding_provider = os.getenv("EMBEDDING_PROVIDER", "huggingface").lower()
+    default_embedding_model = DEFAULT_EMBEDDING_MODELS.get(embedding_provider)
+    if default_embedding_model is None:
+        raise ValueError(
+            f"Unknown EMBEDDING_PROVIDER '{embedding_provider}'. "
+            f"Use one of: {', '.join(DEFAULT_EMBEDDING_MODELS)}"
+        )
+
     return AppSettings(
         project_root=project_root,
         raw_data_dir=project_root / "data" / "raw",
         processed_data_dir=project_root / "data" / "processed",
         output_data_dir=project_root / "data" / "output",
         openai_api_key=os.getenv("OPENAI_API_KEY"),
-        embedding_model=os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
+        embedding_provider=embedding_provider,
+        embedding_model=os.getenv("EMBEDDING_MODEL", default_embedding_model),
         chat_model=os.getenv("OPENAI_CHAT_MODEL", "gpt-4.1-mini"),
         retrieval_distance_threshold=float(
             os.getenv("RETRIEVAL_DISTANCE_THRESHOLD", "1.25")

@@ -18,3 +18,7 @@ uvicorn
 
 # Notebooks
 jupyter
+
+# Local embeddings (free)
+langchain-huggingface
+sentence-transformers

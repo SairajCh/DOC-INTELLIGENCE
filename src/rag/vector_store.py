@@ -1,25 +1,40 @@
 from pathlib import Path
 
 import chromadb
-from src.config.settings import AppSettings, load_settings, validate_openai_settings
+from src.config.settings import AppSettings, validate_openai_settings
 
-COLLECTION_NAME = "claim_document_chunks"
+COLLECTION_NAME_PREFIX = "claim_document_chunks"
+
+def get_collection_name(settings: AppSettings) -> str:
+    # One collection per provider: vectors from different models can't be mixed
+    return f"{COLLECTION_NAME_PREFIX}_{settings.embedding_provider}"
+
 
 def create_embedding_client(settings: AppSettings):
-    from langchain_openai import OpenAIEmbeddings
+    # Imports live inside the branches so you only need the packages you use
+    if settings.embedding_provider == "openai":
+        from langchain_openai import OpenAIEmbeddings
 
-    return OpenAIEmbeddings(
-        api_key=settings.openai_api_key,
-        model=settings.embedding_model
+        return OpenAIEmbeddings(
+            api_key=settings.openai_api_key,
+            model=settings.embedding_model
+        )
+
+    from langchain_huggingface import HuggingFaceEmbeddings
+
+    # Runs locally on CPU; the model downloads once on the first run
+    return HuggingFaceEmbeddings(
+        model_name=settings.embedding_model,
+        encode_kwargs={"normalize_embeddings": True},
     )
 
 
-def create_chroma_collection(processed_dir: Path):
+def create_chroma_collection(processed_dir: Path, collection_name: str):
     vector_store_dir = processed_dir / "vector_store"
     vector_store_dir.mkdir(parents=True, exist_ok=True)
 
     client = chromadb.PersistentClient(path=str(vector_store_dir))
-    return client.get_or_create_collection(name=COLLECTION_NAME, metadata={"hnsw:space": "cosine"})
+    return client.get_or_create_collection(name=collection_name, metadata={"hnsw:space": "cosine"})
 
 
 def build_chunk_metadata(chunk:dict) -> dict:
@@ -44,16 +59,19 @@ def vector_store_has_all_chunks(collection, chunk_ids: list[str]) -> bool:
     existing_ids = get_existing_vector_ids(collection, chunk_ids)
     return set(chunk_ids).issubset(existing_ids)
 
-def build_vector_store(settings: AppSettings, chunks:list[str]) -> bool:
+def build_vector_store(settings: AppSettings, chunks: list[dict]) -> bool:
     if not chunks:
         print("No chunks available for vector store creation")
         return False
-    
-    if not validate_openai_settings(settings):
+
+    # Only the paid OpenAI provider needs an API key
+    if settings.embedding_provider == "openai" and not validate_openai_settings(settings):
         print("OPENAI_API_KEY is not set. Skipping Vector Store creation.")
         return False
-    
-    collection = create_chroma_collection(settings.processed_data_dir)
+
+    collection = create_chroma_collection(
+        settings.processed_data_dir, get_collection_name(settings)
+    )
 
     # Extract Ids
     ids = [chunk["chunk_id"] for chunk in chunks]
@@ -85,12 +103,14 @@ def search_vector_store(
         claim_id: str | None = None
     ) -> list[dict]:
 
-    if not validate_openai_settings(settings):
+    if settings.embedding_provider == "openai" and not validate_openai_settings(settings):
         print("OPENAI_API_KEY is not set. Skipping Vector search.")
         return []
-    
+
     embedding_client = create_embedding_client(settings)
-    collection = create_chroma_collection(settings.processed_data_dir)
+    collection = create_chroma_collection(
+        settings.processed_data_dir, get_collection_name(settings)
+    )
     query_embedding = embedding_client.embed_query(query)
 
     where_filter = {"claim_id": claim_id} if claim_id else None
