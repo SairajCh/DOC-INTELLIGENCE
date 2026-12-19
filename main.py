@@ -1,4 +1,6 @@
 from pathlib import Path
+from src.rag.vector_store import build_vector_store, print_search_results, search_vector_store
+from src.config.settings import load_settings
 from src.rag.chunk_loader import load_all_chunks, save_chunk_manifest
 from src.preprocessing.text_chunker import chunk_cleaned_claims, validate_chunk_files
 from src.ingestion.pdf_loader import combine_claim_texts, process_pdfs
@@ -6,6 +8,7 @@ from src.preprocessing.text_cleaner import clean_combined_claims
 
 def main():
     """Run the document pipeline from raw PDFs to cleaned claim text"""
+    settings = load_settings()
     project_root = Path(__file__).resolve().parent
     raw_dir = project_root / "data" / "raw"
     processed_dir = project_root / "data" / "processed"
@@ -40,6 +43,22 @@ def main():
     chunks = load_all_chunks(processed_dir=processed_dir)
     manifest_path = save_chunk_manifest(processed_dir=processed_dir, chunks=chunks)
     print(f"RAG chunk loading completed. Manifaest created: {manifest_path is not None}")
+
+     # Step 7: Converting chunks to embeddings and storing in chroma db
+    print("Building Vector Store")
+    vector_store_created = build_vector_store(settings=settings, chunks=chunks)
+    print(f"Vector store created. Created or Updated : {vector_store_created}")
+
+    # Step 8: Run a sample semantic search against the vector store
+    claim_id = "CLM2024001847"
+    sample_query = "What is the total claim amount?"
+    search_results = search_vector_store(
+        settings=settings,
+        query=sample_query,
+        top_k=3,
+        claim_id=claim_id
+    )
+    print_search_results(query=sample_query, results=search_results)
 
 
 
