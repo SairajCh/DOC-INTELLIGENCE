@@ -1,2 +1,1 @@
 # DOC-INTELLIGENCE
-<!-- updated 2026-12-21 -->
