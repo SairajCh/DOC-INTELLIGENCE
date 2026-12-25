@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from  src.config.settings import AppSettings, validate_openai_settings
+from src.config.settings import AppSettings, validate_chat_settings
 from src.rag.vector_store import search_vector_store
 
 # Normalize a question before using it as cache key
@@ -103,6 +103,25 @@ def build_rag_prompt(question: str, context: str) -> list[tuple[str, str]]:
         ("user", user_message)
     ]
 
+# Create the chat model for the chosen provider (both share .invoke())
+def create_chat_model(settings: AppSettings):
+    if settings.chat_provider == "gemini":
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        return ChatGoogleGenerativeAI(
+            model=settings.chat_model,
+            google_api_key=settings.google_api_key,
+            temperature=0
+        )
+
+    from langchain_openai import ChatOpenAI
+
+    return ChatOpenAI(
+        model=settings.chat_model,
+        api_key=settings.openai_api_key,
+        temperature=0
+    )
+
 # Answer question with context
 def answer_question_with_context(
         settings: AppSettings,
@@ -113,23 +132,20 @@ def answer_question_with_context(
         print("No retrieved chunks available for RAG answer generation.")
         return None
     
-    if not validate_openai_settings(settings):
-        print("OPENAI_API_KEY is not set. Skipping RAG answer generation.")
+    if not validate_chat_settings(settings):
+        key_name = "GOOGLE_API_KEY" if settings.chat_provider == "gemini" else "OPENAI_API_KEY"
+        print(f"{key_name} is not set. Skipping RAG answer generation.")
         return None
-    
-    from langchain_openai import ChatOpenAI
+
     context = build_context_from_results(search_results)
     messages = build_rag_prompt(question=question, context=context)
-    chat_model = ChatOpenAI(
-        model=settings.chat_model,
-        api_key=settings.openai_api_key,
-        temperature=0
-    )
+    chat_model = create_chat_model(settings)
     response = chat_model.invoke(messages)
 
     return {
         "question": question,
-        "answer": response.content,
+        # .text gives plain text for both providers (Gemini's .content can be a list)
+        "answer": response.text,
         "sources": build_source_references(search_results)
     }
 

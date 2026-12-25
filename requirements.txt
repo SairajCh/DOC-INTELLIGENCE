@@ -22,3 +22,6 @@ jupyter
 # Local embeddings (free)
 langchain-huggingface
 sentence-transformers
+
+# Free chat model (Google AI Studio)
+langchain-google-genai
